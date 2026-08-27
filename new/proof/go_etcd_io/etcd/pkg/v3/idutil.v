@@ -98,6 +98,53 @@ Proof.
   word.
 Admitted. (* overflow *)
 
+(* Carving out an arbitrary window of [2^48] consecutive ids (taken modulo
+   [2^48] and placed under an arbitrary prefix) from the [R]s for all of
+   [w64]. The map [i ↦ W64 (p * 2^48 + i `mod` 2^48)] is injective on any run
+   of at most [2^48] consecutive integers, so the resulting list is duplicate
+   free and hence a sub-multiset of the (duplicate free) list of all [w64]s. *)
+#[local]
+Lemma big_sepL_seqZ_carve (R : w64 → iProp Σ) (p a n : Z) :
+  0 ≤ n ≤ 2^48 →
+  ([∗ list] i ∈ seqZ 0 (2^64), R (W64 i)) -∗
+  ([∗ list] i ∈ seqZ a n, R (W64 (p * 2^48 + i `mod` 2^48))).
+Proof.
+  intros Hn.
+  rewrite -(big_sepL_fmap (λ i : Z, W64 i) (λ _ y, R y)).
+  rewrite -(big_sepL_fmap (λ i : Z, W64 (p * 2^48 + i `mod` 2^48)) (λ _ y, R y)).
+  iApply big_sepL_submseteq.
+  apply NoDup_submseteq.
+  - apply NoDup_fmap_2_strong; last apply NoDup_seqZ.
+    intros x y Hx Hy Heq.
+    apply elem_of_seqZ in Hx, Hy.
+    assert (uint.Z (W64 (p * 2^48 + x `mod` 2^48)) =
+            uint.Z (W64 (p * 2^48 + y `mod` 2^48))) as Heq'.
+    { by rewrite Heq. }
+    rewrite !word.unsigned_of_Z /word.wrap in Heq'.
+    assert ((x `mod` 2^48 - y `mod` 2^48) `mod` 2^64 = 0) as Hd.
+    { replace (x `mod` 2^48 - y `mod` 2^48)
+        with ((p * 2^48 + x `mod` 2^48) - (p * 2^48 + y `mod` 2^48)) by lia.
+      rewrite Zminus_mod Heq' Z.sub_diag //. }
+    apply Z.mod_divide in Hd; last lia.
+    destruct Hd as [k Hk].
+    pose proof (Z.mod_pos_bound x (2^48) ltac:(lia)).
+    pose proof (Z.mod_pos_bound y (2^48) ltac:(lia)).
+    assert (x `mod` 2^48 = y `mod` 2^48) as Hxy by lia.
+    assert ((x - y) `mod` 2^48 = 0) as Hd2.
+    { rewrite Zminus_mod Hxy Z.sub_diag //. }
+    apply Z.mod_divide in Hd2; last lia.
+    destruct Hd2 as [k2 Hk2]. lia.
+  - intros z Hz.
+    apply list_elem_of_fmap in Hz as [i [-> Hi]].
+    apply list_elem_of_fmap.
+    exists ((p * 2^48 + i `mod` 2^48) `mod` 2^64).
+    split.
+    + word.
+    + apply elem_of_seqZ.
+      pose proof (Z.mod_pos_bound (p * 2^48 + i `mod` 2^48) (2^64) ltac:(lia)).
+      lia.
+Qed.
+
 (* TODO: this is overly conservative. Really should only demand [R] for the
    range of IDs with future timestamps, since the old ones might've been used
    before a crash+restart. *)
@@ -124,16 +171,12 @@ Proof.
       setoid_rewrite (word.of_Z_unsigned ?x).
       done.
     }
-    rewrite -big_sepS_list_to_set.
-    2:{ apply NoDup_seqZ. }
-    rewrite -big_sepS_list_to_set.
-    2:{ apply NoDup_seqZ. }
-    admit. (* TODO: use the given R to prove the invariant's Rs. *)
+    iApply (big_sepL_seqZ_carve with "HR"). lia.
   }
   iModIntro. iApply to_named.
   iExactEq "Hprefix".
   f_equal. simpl. instantiate (1:=uint.Z memberID).
   word.
-Admitted.
+Qed.
 
 End wps.
